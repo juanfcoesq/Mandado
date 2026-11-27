@@ -137,3 +137,54 @@ final class ModelTests: XCTestCase {
         XCTAssertTrue(Menu.daysText("C4", Menu.days.map { [$0.0, $0.1] }).contains(" y "))
     }
 }
+
+final class CycleTests: XCTestCase {
+    private func cal(_ tz: String = "UTC") -> Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: tz)!; return c }
+    private func date(_ c: Calendar, _ y: Int, _ m: Int, _ d: Int, _ h: Int = 12) -> Date { c.date(from: DateComponents(year: y, month: m, day: d, hour: h))! }
+
+    func testAnchorIsDay1AndWraps() {
+        let c = cal(), a = date(c, 2026, 3, 1)
+        XCTAssertEqual(Store.cycleDay(anchor: a, on: a, calendar: c), 1)
+        XCTAssertEqual(Store.cycleDay(anchor: a, on: date(c, 2026, 3, 14), calendar: c), 14)
+        XCTAssertEqual(Store.cycleDay(anchor: a, on: date(c, 2026, 3, 15), calendar: c), 1)
+        XCTAssertEqual(Store.cycleDay(anchor: a, on: date(c, 2026, 3, 1, 23), calendar: c), 1)
+    }
+
+    func testMigrationGivesDay6AndSequence() {
+        let c = cal(), now = date(c, 2026, 11, 28, 15)
+        let d = UserDefaults(suiteName: "cycleTest")!; d.removePersistentDomain(forName: "cycleTest")
+        let a = Store.loadAnchor(defaults: d, now: now, calendar: c)
+        XCTAssertEqual(Store.cycleDay(anchor: a, on: now, calendar: c), 6)
+        XCTAssertEqual(Store.loadAnchor(defaults: d, now: date(c, 2027, 1, 1), calendar: c), a) // stable on reopen
+        let expected = [6, 7, 8, 9, 10, 11, 12, 13, 14, 1, 2, 3, 4, 5, 6, 7]
+        for (i, e) in expected.enumerated() {
+            XCTAssertEqual(Store.cycleDay(anchor: a, on: c.date(byAdding: .day, value: i, to: now)!, calendar: c), e)
+        }
+    }
+
+    func testBeforeAnchorAndYearBoundary() {
+        let c = cal(), a = date(c, 2026, 1, 1)
+        XCTAssertEqual(Store.cycleDay(anchor: a, on: date(c, 2025, 12, 31), calendar: c), 14)
+        XCTAssertEqual(Store.cycleDay(anchor: a, on: date(c, 2025, 12, 18), calendar: c), 1)
+        let b = date(c, 2025, 12, 25) // day 1
+        XCTAssertEqual(Store.cycleDay(anchor: b, on: date(c, 2025, 12, 31), calendar: c), 7)
+        XCTAssertEqual(Store.cycleDay(anchor: b, on: date(c, 2026, 1, 1), calendar: c), 8)
+    }
+
+    func testDSTInSydney() {
+        let c = cal("Australia/Sydney"), a = date(c, 2026, 9, 30, 0) // DST starts Sun 4 Oct 2026
+        let expected = [1, 2, 3, 4, 5, 6]
+        for (i, e) in expected.enumerated() {
+            XCTAssertEqual(Store.cycleDay(anchor: a, on: date(c, 2026, 9, 30 + i, 23), calendar: c), e)
+            XCTAssertEqual(Store.cycleDay(anchor: a, on: c.date(byAdding: .day, value: i, to: a)!, calendar: c), e)
+        }
+    }
+
+    func testResyncSetter() {
+        let key = Store.cycleKey, saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        let store = Store()
+        for n in [1, 9, 14] { store.setToday(n); XCTAssertEqual(store.today, n) }
+        XCTAssertEqual(UserDefaults.standard.object(forKey: key) as? Date, store.cycleAnchor)
+    }
+}

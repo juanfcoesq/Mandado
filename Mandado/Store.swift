@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 let CATS = ["Proteína y lácteos", "Frutas y verduras", "Panadería", "Despensa", "Hogar", "Otros"]
 
@@ -29,9 +30,12 @@ final class Store {
         didSet { if rate > 0 { UserDefaults.standard.set(rate, forKey: "rate") } }
     }
 
-    var planStart: Date = UserDefaults.standard.object(forKey: "planStart") as? Date ?? {
-        let d = Calendar.current.startOfDay(for: .now); UserDefaults.standard.set(d, forKey: "planStart"); return d
-    }() { didSet { UserDefaults.standard.set(Calendar.current.startOfDay(for: planStart), forKey: "planStart") } }
+    static let cycleKey = "cycleAnchorV2"
+    /// Day 1 of the 14-day cycle falls on this date (start of day) and every 14 days after/before it.
+    var cycleAnchor: Date = Store.loadAnchor() { didSet { UserDefaults.standard.set(cycleAnchor, forKey: Store.cycleKey) } }
+    /// Device clock, refreshed on midnight / clock changes / foreground so views re-render.
+    var now: Date = .now
+
     /// 14 days of [am key, pm key]; Claude can reassign them.
     var days: [[String]] = {
         let d = UserDefaults.standard.array(forKey: "days") as? [[String]]
@@ -40,18 +44,36 @@ final class Store {
     /// Last removed item, kept ~6 s so the list can offer "Deshacer".
     var removed: Item?
 
-    /// Day of the plan today (1...14), nil outside it.
-    var today: Int? {
-        let n = (Calendar.current.dateComponents([.day], from: planStart, to: Calendar.current.startOfDay(for: .now)).day ?? -1) + 1
-        return (1...14).contains(n) ? n : nil
+    /// Today's day in the cycle (1...14).
+    var today: Int { Store.cycleDay(anchor: cycleAnchor, on: now) }
+
+    /// Re-sync: makes today day `n`.
+    func setToday(_ n: Int) { cycleAnchor = Store.anchor(forDay: n, now: .now); refresh() }
+    func refresh() { now = .now }
+
+    /// Positive modulo so dates before the anchor also work. Counts calendar days, not seconds (DST-safe).
+    static func cycleDay(anchor: Date, on date: Date, calendar: Calendar = .current) -> Int {
+        let d = calendar.dateComponents([.day], from: calendar.startOfDay(for: anchor), to: calendar.startOfDay(for: date)).day ?? 0
+        return ((d % 14) + 14) % 14 + 1
     }
-    var planEnded: Bool {
-        (Calendar.current.dateComponents([.day], from: planStart, to: Calendar.current.startOfDay(for: .now)).day ?? 0) >= 14
+    static func anchor(forDay n: Int, now: Date, calendar: Calendar = .current) -> Date {
+        calendar.date(byAdding: .day, value: -(min(max(n, 1), 14) - 1), to: calendar.startOfDay(for: now))!
+    }
+    /// First run of this version: today is day 6.
+    static func loadAnchor(defaults: UserDefaults = .standard, now: Date = .now, calendar: Calendar = .current) -> Date {
+        if let d = defaults.object(forKey: cycleKey) as? Date { return d }
+        let d = anchor(forDay: 6, now: now, calendar: calendar)
+        defaults.set(d, forKey: cycleKey)
+        return d
     }
 
     private let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("lista.json")
 
     init() {
+        let refresh: (Notification) -> Void = { [weak self] _ in self?.refresh() }
+        for n in [UIApplication.significantTimeChangeNotification, .NSCalendarDayChanged] {
+            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main, using: refresh)
+        }
         let saved = try? Data(contentsOf: file)
         if let d = saved, let a = try? JSONDecoder().decode([Item].self, from: d) {
             items = a

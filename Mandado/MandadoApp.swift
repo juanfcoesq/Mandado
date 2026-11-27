@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct MandadoApp: App {
     @State private var store = Store()
+    @Environment(\.scenePhase) private var phase
     init() {
         #if DEBUG
         Catalog.selfTest()
@@ -17,6 +18,7 @@ struct MandadoApp: App {
                 ClaudeView().tabItem { Label("Claude", systemImage: "sparkles") }
             }
             .environment(store)
+            .onChange(of: phase) { _, p in if p == .active { store.refresh() } }
         }
     }
 }

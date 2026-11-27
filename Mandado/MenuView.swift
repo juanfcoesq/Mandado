@@ -4,13 +4,13 @@ struct MenuView: View {
     @Environment(Store.self) private var store
 
     var body: some View {
-        @Bindable var store = store
         NavigationStack {
             ScrollViewReader { proxy in
             List {
                 Section {
-                    DatePicker("Empecé el plan el", selection: $store.planStart, displayedComponents: .date)
-                    if store.planEnded { Text("El plan de 14 días ya terminó").font(.footnote).foregroundStyle(.secondary) }
+                    Picker("Hoy es el día", selection: Binding(get: { store.today }, set: { store.setToday($0) })) {
+                        ForEach(1...14, id: \.self) { Text("\($0)").tag($0) }
+                    }
                 }
                 Section {
                     ForEach(Array(store.days.enumerated()), id: \.offset) { i, d in
@@ -24,7 +24,11 @@ struct MenuView: View {
                             Label(Menu.meal(d[1]).name, systemImage: "moon").font(.subheadline)
                         }
                         .padding(.vertical, 2)
+                        .listRowBackground(hoy ? Color.accentColor.opacity(0.15) : nil)
                         .foregroundStyle(hoy ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel((hoy ? "Hoy, " : "") + "Día \(i + 1), mañana \(Menu.meal(d[0]).name), noche \(Menu.meal(d[1]).name)")
+                        .accessibilityAddTraits(hoy ? .isSelected : [])
                         .id(i + 1)
                     }
                 } footer: {
@@ -33,7 +37,8 @@ struct MenuView: View {
                 recipes("Mañana", am: true)
                 recipes("Noche", am: false)
             }
-            .onAppear { if let t = store.today { proxy.scrollTo(t, anchor: .center) } }
+            .onAppear { proxy.scrollTo(store.today, anchor: .center) }
+            .onChange(of: store.today) { _, t in withAnimation { proxy.scrollTo(t, anchor: .center) } }
             }
             .navigationTitle("Qué comer cada día")
         }
