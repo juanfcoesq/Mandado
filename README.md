@@ -73,9 +73,9 @@ Mandado es una app de un solo target con capas simples. Las vistas leen y escrib
 |---|---|
 | `Mandado/MandadoApp.swift` | Punto de entrada. Define la `TabView` con las cuatro pestañas y refresca el reloj al volver a primer plano. |
 | `Mandado/Store.swift` | Modelo `Item`, estado observable (`Store`), totales, ciclo de 14 días, fusión de productos repetidos, persistencia y utilidades de formato. |
-| `Mandado/Catalog.swift` | Catálogo de productos de ALDI, analizador de texto en español (`Catalog.parse`) e íconos. |
+| `Mandado/Catalog.swift` | Catálogo de productos de ALDI, analizador de texto en español (`Catalog.parse`), íconos y `Menu` (recetas y plan de 14 días por defecto). |
 | `Mandado/ListaView.swift` | Pestaña Lista: campo de captura, filas por categoría, encabezado con totales y hoja de edición de producto. |
-| `Mandado/MenuView.swift` | Contiene `Menu` (recetas y ciclo de días), la pestaña Menú (`MenuView`) y la pestaña Guardar (`GuardarView`). |
+| `Mandado/MenuView.swift` | La pestaña Menú (`MenuView`), con el día de hoy resaltado, y la pestaña Guardar (`GuardarView`). |
 | `Mandado/ClaudeView.swift` | Pestaña Claude. Incluye `Keychain` (guardado de la clave) y `Claude` (llamada a la API y aplicación de los cambios). |
 | `Mandado/seed.json` | Lista inicial que se copia a la app la primera vez. |
 | `MandadoTests/MandadoTests.swift` | Pruebas del analizador, del `Store`, del ciclo de días y del modelo. |
