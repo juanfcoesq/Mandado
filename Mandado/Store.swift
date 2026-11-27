@@ -29,6 +29,26 @@ final class Store {
         didSet { if rate > 0 { UserDefaults.standard.set(rate, forKey: "rate") } }
     }
 
+    var planStart: Date = UserDefaults.standard.object(forKey: "planStart") as? Date ?? {
+        let d = Calendar.current.startOfDay(for: .now); UserDefaults.standard.set(d, forKey: "planStart"); return d
+    }() { didSet { UserDefaults.standard.set(Calendar.current.startOfDay(for: planStart), forKey: "planStart") } }
+    /// 14 days of [am key, pm key]; Claude can reassign them.
+    var days: [[String]] = {
+        let d = UserDefaults.standard.array(forKey: "days") as? [[String]]
+        return d?.count == 14 && d!.allSatisfy { $0.count == 2 } ? d! : Menu.days.map { [$0.0, $0.1] }
+    }() { didSet { UserDefaults.standard.set(days, forKey: "days") } }
+    /// Last removed item, kept ~6 s so the list can offer "Deshacer".
+    var removed: Item?
+
+    /// Day of the plan today (1...14), nil outside it.
+    var today: Int? {
+        let n = (Calendar.current.dateComponents([.day], from: planStart, to: Calendar.current.startOfDay(for: .now)).day ?? -1) + 1
+        return (1...14).contains(n) ? n : nil
+    }
+    var planEnded: Bool {
+        (Calendar.current.dateComponents([.day], from: planStart, to: Calendar.current.startOfDay(for: .now)).day ?? 0) >= 14
+    }
+
     private let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("lista.json")
 
     init() {
@@ -52,7 +72,17 @@ final class Store {
     func update(_ id: String, _ f: (inout Item) -> Void) {
         if let i = items.firstIndex(where: { $0.id == id }) { f(&items[i]) }
     }
-    func remove(_ id: String) { items.removeAll { $0.id == id } }
+    func remove(_ id: String) {
+        guard let it = items.first(where: { $0.id == id }) else { return }
+        items.removeAll { $0.id == id }
+        removed = it
+        Task { try? await Task.sleep(for: .seconds(6)); if removed?.id == id { removed = nil } }
+    }
+    /// Puts an item back with its original id and ts, so it returns to its place.
+    func restore(_ item: Item) {
+        if !items.contains(where: { $0.id == item.id }) { items.append(item) }
+        removed = nil
+    }
 
     /// Adds parsed items; a product already on the list gets its quantity summed instead of a duplicate row.
     @discardableResult

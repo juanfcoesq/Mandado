@@ -98,8 +98,8 @@ enum Menu {
     ]
     static let days: [(String, String)] = [("D1", "C2"), ("D2", "C1"), ("D3", "C3"), ("D1", "C4"), ("D2", "C5"), ("D3", "C2"), ("D1", "C3"), ("D2", "C1"), ("D3", "C4"), ("D1", "C2"), ("D2", "C5"), ("D3", "C3"), ("D1", "C1"), ("D2", "C3")]
     static func meal(_ k: String) -> Meal { meals.first { $0.0 == k }!.1 }
-    static func daysText(_ k: String) -> String {
-        let ds = days.enumerated().filter { $0.element.0 == k || $0.element.1 == k }.map { String($0.offset + 1) }
+    static func daysText(_ k: String, _ days: [[String]]) -> String {
+        let ds = days.enumerated().filter { $0.element.contains(k) }.map { String($0.offset + 1) }
         return ds.count > 1 ? "Días " + ds.dropLast().joined(separator: ", ") + " y " + ds.last! : "Día " + (ds.first ?? "")
     }
 }

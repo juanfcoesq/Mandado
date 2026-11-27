@@ -82,7 +82,8 @@ enum Claude {
     struct Plan: Decodable {
         struct Add: Decodable { let es: String; let qty: Int; let price: Double? }
         struct Change: Decodable { let id: String; let qty: Int?; let price: Double?; let done: Bool? }
-        let reply: String; let add: [Add]; let update: [Change]; let remove: [String]
+        struct Day: Decodable { let day: Int; let am: String?; let pm: String? }
+        let reply: String; let add: [Add]; let update: [Change]; let remove: [String]; let menu: [Day]
     }
 
     static let system = """
@@ -90,19 +91,29 @@ enum Claude {
     Recibes la lista actual en JSON y un pedido en español. Decide los cambios: \
     "add" para productos nuevos (es = nombre en español, como lo diría la persona, p. ej. "Leche"; price en AUD o null para usar el precio de ALDI), \
     "update" para cambiar cantidad, precio o marcado de productos existentes por su id (null en lo que no cambie), "remove" con ids a quitar. \
-    Si el pedido es sobre el menú, la app no lo puede cambiar: sugiere en "reply" qué comer y agrega o quita lo que haga falta. \
+    También puedes cambiar el menú con "menu": una entrada por cada día que cambie (day 1 a 14), con am (desayuno, clave D*) y/o pm (cena, clave C*), null en lo que no cambie. \
+    Solo puedes reasignar recetas existentes del catálogo que recibes, por su clave; no puedes inventar recetas nuevas. Si piden algo que no está en el catálogo, dilo en "reply". \
+    Si cambias el menú, agrega o quita de la lista lo que haga falta. "menu" es [] si no cambia nada. \
     "reply" es una o dos frases cortas en español, de tú, que dicen qué hiciste. No inventes productos que no se piden.
     """
 
+    static let amKeys = Menu.meals.filter { $0.1.am }.map(\.0)
+    static let pmKeys = Menu.meals.filter { !$0.1.am }.map(\.0)
+
     static let schema: [String: Any] = {
         let n: (String) -> [String: Any] = { ["type": [$0, "null"]] }
-        return ["type": "object", "additionalProperties": false, "required": ["reply", "add", "update", "remove"], "properties": [
+        return ["type": "object", "additionalProperties": false, "required": ["reply", "add", "update", "remove", "menu"], "properties": [
             "reply": ["type": "string"],
             "add": ["type": "array", "items": ["type": "object", "additionalProperties": false, "required": ["es", "qty", "price"],
                                                "properties": ["es": ["type": "string"], "qty": ["type": "integer"], "price": n("number")]]],
             "update": ["type": "array", "items": ["type": "object", "additionalProperties": false, "required": ["id", "qty", "price", "done"],
                                                   "properties": ["id": ["type": "string"], "qty": n("integer"), "price": n("number"), "done": n("boolean")]]],
             "remove": ["type": "array", "items": ["type": "string"]],
+            "menu": ["type": "array", "items": ["type": "object", "additionalProperties": false, "required": ["day", "am", "pm"], "properties": [
+                "day": ["type": "integer"],
+                "am": ["type": ["string", "null"], "enum": amKeys + [NSNull()]],
+                "pm": ["type": ["string", "null"], "enum": pmKeys + [NSNull()]],
+            ]]],
         ]]
     }()
 
@@ -111,13 +122,15 @@ enum Claude {
         guard let key = Keychain.get() else { throw Fail(errorDescription: "falta la clave de API.") }
         let list = store.sorted.map { ["id": $0.id, "es": $0.title, "name": $0.name, "qty": $0.qty, "price": $0.price, "cat": $0.cat, "done": $0.done] as [String: Any] }
         let listJSON = String(data: try JSONSerialization.data(withJSONObject: list), encoding: .utf8) ?? "[]"
+        let catalog = Menu.meals.map { ["key": $0.0, "name": $0.1.name, "slot": $0.1.am ? "am" : "pm"] }
+        let menuJSON = String(data: try JSONSerialization.data(withJSONObject: ["catalog": catalog, "days": store.days]), encoding: .utf8) ?? "{}"
         let body: [String: Any] = [
             "model": "claude-opus-5-5",
             "max_tokens": 16000,
             "fallbacks": "default",
             "output_config": ["effort": "low", "format": ["type": "json_schema", "schema": schema]],
             "system": system,
-            "messages": [["role": "user", "content": "Lista actual:\n\(listJSON)\n\nPedido: \(text)"]],
+            "messages": [["role": "user", "content": "Lista actual:\n\(listJSON)\n\nMenú (días = [am, pm] del día 1 al 14):\n\(menuJSON)\n\nPedido: \(text)"]],
         ]
         var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         req.httpMethod = "POST"; req.timeoutInterval = 120
@@ -161,6 +174,10 @@ enum Claude {
                 }
             }
             p.remove.forEach(store.remove)
+            for d in p.menu where (1...14).contains(d.day) {
+                if let a = d.am, amKeys.contains(a) { store.days[d.day - 1][0] = a }
+                if let c = d.pm, pmKeys.contains(c) { store.days[d.day - 1][1] = c }
+            }
         }
     }
 }
