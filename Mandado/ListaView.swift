@@ -171,37 +171,130 @@ struct EditSheet: View {
     @Environment(\.dismiss) private var dismiss
     let id: String
     @State private var price = ""
+    @State private var bodyH: CGFloat = 420
+    @State private var footH: CGFloat = 80
+    @FocusState private var focused: Bool
 
     var body: some View {
         if let it = store.items.first(where: { $0.id == id }) {
             NavigationStack {
-                Form {
-                    Section {
-                        Stepper("Cantidad: \(it.qty)", value: Binding(get: { it.qty }, set: { q in store.update(id) { $0.qty = max(1, q) } }), in: 1...99)
-                        LabeledContent("Precio unitario") { HStack {
-                            TextField("0.00", text: $price).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
-                                .onChange(of: price) { _, v in
-                                    guard let n = v.isEmpty ? 0 : cleanPrice(v) else { return }
-                                    // opening the sheet fills the field: only a real edit clears the ALDI flag
-                                    store.update(id) { if n != ($0.price * 100).rounded() / 100 { $0.price = n; $0.aldi = false } }
-                                }
-                            Text("AUD").foregroundStyle(.secondary)
-                        } }
-                        LabeledContent("Total", value: money(it.total) + " · " + String(format: "$%.2f MXN", it.total * store.rate))
-                    } footer: {
-                        if it.aldi == true { Text("Precio ALDI de aldi.com.au.") }
-                        else if it.es != nil { Text(it.name) }
+                ScrollView {
+                    VStack(spacing: 20) {
+                        hero(it)
+                        totalBlock(it)
+                        qtyRow(it)
+                        priceRow(it)
+                        if let tip = it.tip { tipCard(tip, st: it.st) }
                     }
-                    if let tip = it.tip { Section("Al guardarlo") { Text(tip) } }
-                    Section {
-                        Button("Quitar de la lista", role: .destructive) { dismiss(); store.remove(id) }
-                    }
+                    .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 12)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyH = $0 }
                 }
-                .navigationTitle(it.title).navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } } }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    Button(role: .destructive) { dismiss(); store.remove(id) } label: {
+                        Label("Quitar de la lista", systemImage: "trash").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered).controlSize(.large).tint(.red)
+                    .padding(.horizontal, 20).padding(.vertical, 12)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footH = $0 }
+                }
+                .toolbar(.hidden, for: .navigationBar)
+                .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Listo") { focused = false } } }
                 .onAppear { price = it.price > 0 ? String(format: "%.2f", it.price) : "" }
             }
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.height(bodyH + footH), .large])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(28)
+            .presentationContentInteraction(.scrolls)
         }
+    }
+
+    private func hero(_ it: Item) -> some View {
+        HStack(spacing: 14) {
+            Text(Catalog.icon(it)).font(.system(size: 40)).frame(width: 68, height: 68)
+                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(it.title).font(.title3.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                if it.es != nil { Text(it.name).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                if it.aldi == true {
+                    Text("Precio ALDI").font(.caption2.weight(.bold)).foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color.accentColor.opacity(0.15), in: Capsule())
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func totalBlock(_ it: Item) -> some View {
+        VStack(spacing: 2) {
+            Text(money(it.total) + " AUD")
+                .font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
+                .minimumScaleFactor(0.5).lineLimit(1)
+                .contentTransition(.numericText(value: it.total))
+            Text(String(format: "$%.2f MXN", it.total * store.rate))
+                .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                .contentTransition(.numericText(value: it.total * store.rate))
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 16)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .animation(.snappy, value: it.total)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Total \(money(it.total)) dólares australianos")
+    }
+
+    private func qtyRow(_ it: Item) -> some View {
+        let set = { (q: Int) in store.update(id) { $0.qty = min(99, max(1, q)) } }
+        return HStack {
+            Text("Cantidad").font(.headline)
+            Spacer()
+            HStack(spacing: 6) {
+                Button { set(it.qty - 1) } label: { Image(systemName: "minus").frame(width: 44, height: 44) }
+                    .disabled(it.qty <= 1).accessibilityLabel("Uno menos")
+                Text("\(it.qty)").font(.title3.weight(.semibold)).monospacedDigit()
+                    .contentTransition(.numericText(value: Double(it.qty))).frame(minWidth: 36)
+                    .accessibilityLabel("Cantidad \(it.qty)")
+                Button { set(it.qty + 1) } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
+                    .disabled(it.qty >= 99).accessibilityLabel("Uno más")
+            }
+            .buttonStyle(.bordered).buttonBorderShape(.circle).font(.title3.weight(.semibold))
+            .animation(.snappy, value: it.qty)
+            .sensoryFeedback(.selection, trigger: it.qty)
+        }
+    }
+
+    private func priceRow(_ it: Item) -> some View {
+        HStack {
+            Text("Precio unitario").font(.headline)
+            Spacer()
+            TextField("0.00", text: $price).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                .focused($focused).font(.title3.weight(.medium)).monospacedDigit().frame(maxWidth: 110)
+                .onChange(of: price) { _, v in
+                    guard let n = v.isEmpty ? 0 : cleanPrice(v) else { return }
+                    // opening the sheet fills the field: only a real edit clears the ALDI flag
+                    store.update(id) { if n != ($0.price * 100).rounded() / 100 { $0.price = n; $0.aldi = false } }
+                }
+            Text("AUD").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(Rectangle()).onTapGesture { focused = true }
+    }
+
+    private func tipCard(_ tip: String, st: String?) -> some View {
+        let icon = st == "congelador" ? "snowflake" : st == "refri" ? "refrigerator" : "cabinet"
+        return HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon).font(.title3).foregroundStyle(Color.accentColor).frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Al guardarlo").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(tip).font(.subheadline)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14).background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
