@@ -40,25 +40,26 @@ enum Catalog {
 
     /// "agrega 2 huevos, espinaca a 1.99 y leche" -> three items with quantity, price and the ALDI product filled in
     static func parse(_ text: String) -> [Item] {
-        var t = text.lowercased().replacing(re("[¿?¡!«»\"]"), with: " ").replacing(re("\\.(?!\\d)"), with: " ").trimmingCharacters(in: .whitespaces)
+        var t = text.lowercased().replacing(re("[¿?¡!«»\"]"), with: " ").replacing(re("\\.(?![0-9])"), with: " ").trimmingCharacters(in: .whitespaces)
         t = t.replacing(re("^(alexa|oye|hola|por favor)[ ,]+"), with: "")
             .replacing(re("^(agr[eé]ga(r|me|le)?|a[ñn][aá]de(me)?|a[ñn]adir|pon(me)?|poner|compra(r)?|necesito|quiero|apunta|anota)\\s+"), with: "")
             .replacing(re("\\s+(a|en) (la|mi) lista.*$"), with: "").replacing(re("\\s+por favor$"), with: "")
-        return t.split(separator: re("\\s*,\\s*(?!\\d)|\\s+y\\s+|\\s+tambi[eé]n\\s+")).compactMap { part in
+        return t.split(separator: re("\\s*,\\s*(?![0-9])|\\s+y\\s+|\\s+tambi[eé]n\\s+")).compactMap { part in
             var p = String(part).trimmingCharacters(in: .whitespaces).replacing(re("^(agr[eé]ga|a[ñn]ade|pon|compra)\\s+"), with: "")
             if p.isEmpty { return nil }
             var price: Double? = nil, qty = 1
-            if let m = p.firstMatch(of: re("\\s+(?:a|de|por|en|cuesta)?\\s*\\$?\\s*(\\d+)\\s*d[oó]lares?\\s+con\\s+(\\d{1,2})\\s*(centavos)?$")),
-               let d = m.output[1].substring, let c = m.output[2].substring {
-                price = Double(d)! + Double(c)! / 100; p = String(p[..<m.range.lowerBound])
-            } else if let m = p.firstMatch(of: re("\\s+(?:(a|de|por|en|cuesta)\\s+)?(\\$)?\\s*(\\d+(?:[.,]\\d{1,2})?)\\s*(d[oó]lares?|aud|australianos)?$")),
+            if let m = p.firstMatch(of: re("\\s+(?:a|de|por|en|cuesta)?\\s*\\$?\\s*([0-9]+)\\s*d[oó]lares?\\s+con\\s+([0-9]{1,2})\\s*(centavos)?$")),
+               let d = m.output[1].substring, let c = m.output[2].substring,
+               let dd = Double(d), let cc = Double(c) {
+                price = dd + cc / 100; p = String(p[..<m.range.lowerBound])
+            } else if let m = p.firstMatch(of: re("\\s+(?:(a|de|por|en|cuesta)\\s+)?(\\$)?\\s*([0-9]+(?:[.,][0-9]{1,2})?)\\s*(d[oó]lares?|aud|australianos)?$")),
                       let n = m.output[3].substring {
                 // a bare trailing number ("huevos 12") is not a price; a word, $ or decimals make it one
                 if m.output[1].substring != nil || m.output[2].substring != nil || m.output[4].substring != nil || n.contains(where: { $0 == "." || $0 == "," }) {
                     price = Double(n.replacingOccurrences(of: ",", with: ".")); p = String(p[..<m.range.lowerBound])
                 }
             }
-            if let m = p.firstMatch(of: re("^(\\d+)\\s+")), let n = m.output[1].substring {
+            if let m = p.firstMatch(of: re("^([0-9]+)\\s+")), let n = m.output[1].substring {
                 qty = Int(n) ?? 1; p = String(p[m.range.upperBound...])
             } else if let w = nums.first(where: { p.hasPrefix($0.0 + " ") }) {
                 qty = w.1; p = String(p.dropFirst(w.0.count + 1))

@@ -52,17 +52,28 @@ final class Store {
     private let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("lista.json")
 
     init() {
-        if let d = try? Data(contentsOf: file), let a = try? JSONDecoder().decode([Item].self, from: d) {
+        let saved = try? Data(contentsOf: file)
+        if let d = saved, let a = try? JSONDecoder().decode([Item].self, from: d) {
             items = a
-        } else if let u = Bundle.main.url(forResource: "seed", withExtension: "json"),
-                  let d = try? Data(contentsOf: u), let a = try? JSONDecoder().decode([Item].self, from: d) {
+            return
+        }
+        if saved != nil { // unreadable user file: keep it before the next save overwrites it
+            let bak = file.deletingLastPathComponent().appendingPathComponent("lista.bak.json")
+            try? FileManager.default.removeItem(at: bak)
+            try? FileManager.default.moveItem(at: file, to: bak)
+        }
+        if let u = Bundle.main.url(forResource: "seed", withExtension: "json"),
+           let d = try? Data(contentsOf: u), let a = try? JSONDecoder().decode([Item].self, from: d) {
             items = a
         }
     }
 
     private func save() {
-        guard let d = try? JSONEncoder().encode(items) else { return }
-        try? d.write(to: file, options: .atomic)
+        do { try JSONEncoder().encode(items).write(to: file, options: .atomic) } catch {
+            #if DEBUG
+            print("Store.save falló:", error)
+            #endif
+        }
     }
 
     var listTotal: Double { items.reduce(0) { $0 + $1.total } }
@@ -90,7 +101,7 @@ final class Store {
         list.map { it in
             if let same = findSame(it) {
                 let q = same.qty + it.qty
-                update(same.id) { $0.qty = q }
+                update(same.id) { $0.qty = q; if it.aldi == false && it.price > 0 { $0.price = it.price; $0.aldi = false } }
                 return "Sumado: \(same.title), ahora \(q)"
             }
             items.append(it)
@@ -109,6 +120,12 @@ final class Store {
     }
 }
 
+/// Price typed as text: nil if it is not a finite, non-negative number ("inf", "nan", "1e400").
+func cleanPrice(_ s: String) -> Double? {
+    guard let n = Double(s.replacingOccurrences(of: ",", with: ".")) else { return nil }
+    let r = (n * 100).rounded() / 100
+    return r.isFinite && r >= 0 ? r : nil
+}
 func plain(_ s: String) -> String { s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es")).lowercased() }
 func money(_ v: Double) -> String { String(format: "$%.2f", v) }
 func mxn(_ v: Double) -> String {

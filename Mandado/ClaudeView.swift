@@ -50,7 +50,7 @@ struct ClaudeView: View {
                     }
                 } else {
                     Section {
-                        SecureField("Clave de API de Anthropic", text: $keyDraft).textContentType(.password).autocorrectionDisabled().textInputAutocapitalization(.never)
+                        SecureField("Clave de API de Anthropic", text: $keyDraft).autocorrectionDisabled().textInputAutocapitalization(.never)
                         Button("Guardar clave") { Keychain.set(keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)); keyDraft = ""; hasKey = Keychain.get() != nil }
                             .disabled(keyDraft.isEmpty)
                     } header: {
@@ -156,20 +156,24 @@ enum Claude {
         return plan.reply
     }
 
+    /// All items parsed from one "add"; qty and price from Claude only apply when it parsed exactly one.
+    static func items(from a: Plan.Add) -> [Item] {
+        var list = Catalog.parse(a.es)
+        if list.count == 1 {
+            list[0].qty = max(1, a.qty)
+            if let pr = a.price, pr.isFinite, pr > 0 { list[0].price = pr; list[0].aldi = false }
+        }
+        return list
+    }
+
     @MainActor
     static func apply(_ p: Plan, to store: Store) {
         withAnimation {
-            let adds = p.add.compactMap { a -> Item? in
-                guard var it = Catalog.parse(a.es).first else { return nil }
-                it.qty = max(1, a.qty)
-                if let pr = a.price, pr > 0 { it.price = pr; it.aldi = false }
-                return it
-            }
-            store.add(adds)
+            store.add(p.add.flatMap(items(from:)))
             for c in p.update {
                 store.update(c.id) {
                     if let q = c.qty { $0.qty = max(1, q) }
-                    if let pr = c.price { $0.price = max(0, pr); $0.aldi = false }
+                    if let pr = c.price, pr.isFinite { $0.price = max(0, pr); $0.aldi = false }
                     if let d = c.done { $0.done = d }
                 }
             }

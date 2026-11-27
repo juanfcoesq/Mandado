@@ -50,11 +50,11 @@ struct ListaView: View {
 
             Section {
                 LabeledContent("Presupuesto, 2 semanas") { HStack {
-                    TextField("Sin límite", value: Binding<Double?>(get: { store.budget > 0 ? store.budget : nil }, set: { store.budget = max(0, $0 ?? 0) }), format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(maxWidth: 110)
+                    TextField("Sin límite", value: Binding<Double?>(get: { store.budget > 0 ? store.budget : nil }, set: { store.budget = max(0, $0 ?? 0) }), format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(minWidth: 110)
                     Text("AUD").foregroundStyle(.secondary)
                 } }
                 LabeledContent("Tipo de cambio: 1 AUD =") { HStack {
-                    TextField("13.06", value: $store.rate, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(maxWidth: 90)
+                    TextField("13.06", value: $store.rate, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(minWidth: 90)
                     Text("MXN").foregroundStyle(.secondary)
                 } }
             } footer: {
@@ -74,6 +74,7 @@ struct ListaView: View {
             }
         }
         .animation(.snappy, value: store.removed)
+        .onChange(of: toast) { _, t in if let t { AccessibilityNotification.Announcement(t).post() } }
         .sheet(item: $editing) { EditSheet(id: $0.id) }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Listo") { typing = false } }
@@ -86,7 +87,7 @@ struct ListaView: View {
                 withAnimation(.snappy) { store.update(it.id) { $0.done.toggle() } }
             } label: {
                 Image(systemName: it.done ? "checkmark.circle.fill" : "circle").font(.title2)
-                    .foregroundStyle(it.done ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                    .foregroundStyle(it.done ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
             }
             .buttonStyle(.plain)
             .accessibilityLabel((it.done ? "Regresar a la lista: " : "Marcar como comprado: ") + it.title)
@@ -106,7 +107,7 @@ struct ListaView: View {
                             Text(String(format: "$%.2f MXN", it.total * store.rate)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                         } else {
                             Text("Sin precio").font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(.orange.opacity(0.18), in: Capsule()).foregroundStyle(.orange)
+                                .background(.orange.opacity(0.4), in: Capsule()).foregroundStyle(.primary)
                         }
                     }
                 }
@@ -137,10 +138,10 @@ struct Header: View {
         let shopping = got > 0, shown = shopping ? cart : aud, nop = store.items.filter { $0.price <= 0 }.count
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(money(shown)).font(.system(.largeTitle, design: .rounded).weight(.bold)).monospacedDigit().contentTransition(.numericText(value: shown)).lineLimit(1).fixedSize()
+                Text(money(shown)).font(.system(.largeTitle, design: .rounded).weight(.bold)).monospacedDigit().contentTransition(.numericText(value: shown)).lineLimit(1).minimumScaleFactor(0.5)
                 Text(shopping ? "AUD en carrito" : "AUD en la lista").font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
-                Text(mxn(shown * store.rate)).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize().monospacedDigit().foregroundStyle(.secondary)
+                Text(mxn(shown * store.rate)).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5).monospacedDigit().foregroundStyle(.secondary)
             }
             HStack {
                 if !store.items.isEmpty {
@@ -156,6 +157,8 @@ struct Header: View {
             .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
             ProgressView(value: aud > 0 ? min(1, cart / aud) : 0)
                 .tint(store.budget > 0 && cart > store.budget ? .red : .accentColor)
+                .accessibilityLabel("Progreso del carrito")
+                .accessibilityValue("\(Int((aud > 0 ? min(1, cart / aud) : 0) * 100)) por ciento")
         }
         .padding(.horizontal).padding(.top, 8).padding(.bottom, 10)
         .background(.bar)
@@ -178,8 +181,9 @@ struct EditSheet: View {
                         LabeledContent("Precio unitario") { HStack {
                             TextField("0.00", text: $price).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                                 .onChange(of: price) { _, v in
-                                    let n = Double(v.replacingOccurrences(of: ",", with: ".")) ?? 0
-                                    store.update(id) { $0.price = (n * 100).rounded() / 100; $0.aldi = false }
+                                    guard let n = v.isEmpty ? 0 : cleanPrice(v) else { return }
+                                    // opening the sheet fills the field: only a real edit clears the ALDI flag
+                                    store.update(id) { if n != ($0.price * 100).rounded() / 100 { $0.price = n; $0.aldi = false } }
                                 }
                             Text("AUD").foregroundStyle(.secondary)
                         } }

@@ -28,6 +28,25 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(r.aldi, true)
     }
 
+    func testNonFinitePriceIgnored() {
+        for bad in ["inf", "nan", "1e400", "-5", "1e307"] { XCTAssertNil(cleanPrice(bad), bad) }
+        XCTAssertEqual(cleanPrice("4,206"), 4.21)
+    }
+
+    func testUnicodeDigitsDoNotCrash() {
+        _ = Catalog.parse("leche ٣ dólares con ٥٠")
+        _ = Catalog.parse("٢ huevos a ٣.٥")
+        _ = Catalog.parse("leche a ３.５")
+    }
+
+    func testClaudeAddKeepsAllParsedItems() {
+        XCTAssertEqual(Claude.items(from: .init(es: "pan y queso", qty: 3, price: 9)).count, 2)
+        let one = Claude.items(from: .init(es: "leche", qty: 3, price: 2))
+        XCTAssertEqual(one[0].qty, 3)
+        XCTAssertEqual(one[0].price, 2)
+        XCTAssertEqual(Claude.items(from: .init(es: "leche", qty: 1, price: .infinity))[0].price, 3.55)
+    }
+
     func testUnknownProduct() {
         let r = Catalog.parse("papas")[0]
         XCTAssertEqual(r.cat, "Otros")
@@ -64,6 +83,15 @@ final class StoreTests: XCTestCase {
         let msg = store.add(Catalog.parse("3 huevos"))
         XCTAssertEqual(store.items.count, 1)
         XCTAssertEqual(store.items[0].qty, 5)
+        XCTAssertTrue(msg[0].hasPrefix("Sumado"))
+    }
+
+    func testMergeKeepsNewExplicitPrice() {
+        store.add(Catalog.parse("huevos"))
+        let msg = store.add(Catalog.parse("huevos a 7.5"))
+        XCTAssertEqual(store.items.count, 1)
+        XCTAssertEqual(store.items[0].price, 7.5)
+        XCTAssertEqual(store.items[0].aldi, false)
         XCTAssertTrue(msg[0].hasPrefix("Sumado"))
     }
 
