@@ -105,7 +105,7 @@ final class ModelTests: XCTestCase {
     }
 
     func testDaysText() {
-        XCTAssertTrue(Menu.daysText("D1").hasPrefix("Días 1"))
-        XCTAssertTrue(Menu.daysText("C4").contains(" y "))
+        XCTAssertTrue(Menu.daysText("D1", Menu.days.map { [$0.0, $0.1] }).hasPrefix("Días 1"))
+        XCTAssertTrue(Menu.daysText("C4", Menu.days.map { [$0.0, $0.1] }).contains(" y "))
     }
 }
