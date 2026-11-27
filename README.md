@@ -1,4 +1,8 @@
 <p align="center">
+  <img src="docs/assets/logo.png" alt="Ícono de Mandado" width="128">
+</p>
+
+<p align="center">
   <img src="docs/assets/banner.svg" alt="Mandado: lista del súper y menú de 14 días para iPhone" width="100%">
 </p>
 
@@ -157,6 +161,8 @@ Mandado/
 ├── MandadoTests/
 │   └── MandadoTests.swift        21 pruebas XCTest
 ├── Mandado.xcodeproj/            Proyecto y esquema compartido
+├── tools/
+│   └── make-app-icon.swift       Genera el ícono de la app (claro, oscuro y tintado)
 ├── docs/
 │   ├── assets/                   Logo y banner del README
 │   └── screenshots/              Capturas de la app
@@ -205,4 +211,4 @@ Mandado se distribuye bajo la [licencia MIT](LICENSE). Copyright (c) 2026 Juan F
 
 - Precios de referencia de los estantes de ALDI Burwood, noviembre de 2026. Mandado no está afiliada a ALDI.
 - La pestaña Claude usa la API de Anthropic. Mandado no está afiliada a Anthropic. Cada mensaje se cobra a la cuenta de API del usuario.
-- Ícono y capturas: propiedad del autor del proyecto.
+- Ícono y capturas: propiedad del autor del proyecto. El ícono se genera con `swift tools/make-app-icon.swift Mandado/Assets.xcassets/AppIcon.appiconset`.
