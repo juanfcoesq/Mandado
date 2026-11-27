@@ -1,0 +1,72 @@
+import SwiftUI
+
+struct MenuView: View {
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(Array(Menu.days.enumerated()), id: \.offset) { i, d in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Día \(i + 1)").font(.headline)
+                            Label(Menu.meal(d.0).name, systemImage: "sun.max").font(.subheadline)
+                            Label(Menu.meal(d.1).name, systemImage: "moon").font(.subheadline)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                } footer: {
+                    Text("Menú ligero: lácteos light, cereal alto en fibra, arroz integral en porción chica, sin miel ni crema de cacahuate. Cada día incluye tu taza de café con leche light, sin azúcar.")
+                }
+                recipes("Mañana", am: true)
+                recipes("Noche", am: false)
+            }
+            .navigationTitle("Qué comer cada día")
+        }
+    }
+
+    private func recipes(_ title: String, am: Bool) -> some View {
+        Section(title) {
+            ForEach(Menu.meals.filter { $0.1.am == am }, id: \.0) { k, m in
+                DisclosureGroup {
+                    ForEach(Array(m.steps.enumerated()), id: \.offset) { i, s in
+                        HStack(alignment: .firstTextBaseline) { Text("\(i + 1).").foregroundStyle(.secondary).monospacedDigit(); Text(s) }
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(m.name).font(.headline)
+                        Text(Menu.daysText(k) + " · " + m.meta).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct GuardarView: View {
+    @Environment(Store.self) private var store
+    private let places = [("refri", "Refri", "Frío, entre 1 y 4 °C."), ("congelador", "Congelador", "Sácalo solo al usarlo."), ("alacena", "Alacena", "Lugar seco y sin sol.")]
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(places, id: \.0) { k, name, note in
+                    let rows = store.sorted.filter { $0.st == k }
+                    if !rows.isEmpty {
+                        Section {
+                            ForEach(rows) { it in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(Catalog.icon(it) + "  " + it.title).font(.body.weight(.semibold))
+                                    if let tip = it.tip { Text(tip).font(.subheadline).foregroundStyle(.secondary) }
+                                }
+                            }
+                        } header: { Text(name) } footer: { Text(note) }
+                    }
+                }
+                if !store.items.contains(where: { $0.st != nil }) {
+                    Text("Aquí aparece dónde guardar cada cosa de tu lista.").foregroundStyle(.secondary)
+                }
+                Section {} footer: { Text("Lo que viene en lata o bolsa (frijoles, arroz) va al refri en un recipiente tapado una vez abierto.") }
+            }
+            .navigationTitle("Dónde va cada cosa")
+        }
+    }
+}

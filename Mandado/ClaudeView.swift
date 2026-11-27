@@ -1,0 +1,166 @@
+import SwiftUI
+import Security
+
+/// The API key lives only in this phone's Keychain.
+enum Keychain {
+    private static let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "mandado.anthropic"]
+    static func get() -> String? {
+        var r: AnyObject?
+        guard SecItemCopyMatching(q.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &r) == errSecSuccess, let d = r as? Data else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+    static func set(_ v: String?) {
+        SecItemDelete(q as CFDictionary)
+        if let v, !v.isEmpty {
+            SecItemAdd(q.merging([kSecValueData as String: Data(v.utf8), kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 } as CFDictionary, nil)
+        }
+    }
+}
+
+struct ClaudeView: View {
+    @Environment(Store.self) private var store
+    @State private var hasKey = Keychain.get() != nil
+    @State private var keyDraft = ""
+    @State private var ask = ""
+    @State private var busy = false
+    @State private var log: [(q: String, a: String)] = []
+    private let chips = ["Cambia las cenas de la semana 2 por algo distinto", "Ya se me acabó la leche, agrégala", "Quita lo que ya no necesito para la semana 2"]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if hasKey {
+                    Section {
+                        TextField("Ej. Agrega pollo y quita la miel", text: $ask, axis: .vertical).lineLimit(3...6)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack { ForEach(chips, id: \.self) { c in Button(c) { ask = c }.buttonStyle(.bordered).font(.footnote) } }
+                        }
+                        Button { Task { await send() } } label: {
+                            HStack { Text(busy ? "Pensando…" : "Enviar a Claude"); if busy { Spacer(); ProgressView() } }
+                        }
+                        .disabled(busy || ask.trimmingCharacters(in: .whitespaces).isEmpty)
+                    } footer: {
+                        Text("Claude ve tu lista y puede agregar, quitar o cambiar productos. Te dice qué hizo.")
+                    }
+                    ForEach(Array(log.enumerated().reversed()), id: \.offset) { _, e in
+                        Section { Text(e.a) } header: { Text(e.q).textCase(nil) }
+                    }
+                    Section {
+                        Button("Borrar la clave de este iPhone", role: .destructive) { Keychain.set(nil); hasKey = false }
+                    }
+                } else {
+                    Section {
+                        SecureField("Clave de API de Anthropic", text: $keyDraft).textContentType(.password).autocorrectionDisabled().textInputAutocapitalization(.never)
+                        Button("Guardar clave") { Keychain.set(keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)); keyDraft = ""; hasKey = Keychain.get() != nil }
+                            .disabled(keyDraft.isEmpty)
+                    } header: {
+                        Text("Conectar a Claude")
+                    } footer: {
+                        Text("Crea una clave en platform.claude.com, en API Keys, y pégala aquí. Se guarda solo en el llavero de este iPhone. Cada mensaje se cobra a esa cuenta, normalmente unos centavos.")
+                    }
+                }
+            }
+            .navigationTitle("Pídele a Claude")
+        }
+    }
+
+    private func send() async {
+        let q = ask.trimmingCharacters(in: .whitespacesAndNewlines)
+        busy = true; defer { busy = false }
+        do {
+            let r = try await Claude.ask(q, store: store)
+            log.append((q, r)); ask = ""
+        } catch {
+            log.append((q, "No se pudo: \(error.localizedDescription)"))
+        }
+    }
+}
+
+enum Claude {
+    struct Fail: LocalizedError { let errorDescription: String? }
+
+    struct Plan: Decodable {
+        struct Add: Decodable { let es: String; let qty: Int; let price: Double? }
+        struct Change: Decodable { let id: String; let qty: Int?; let price: Double?; let done: Bool? }
+        let reply: String; let add: [Add]; let update: [Change]; let remove: [String]
+    }
+
+    static let system = """
+    Eres el asistente de una lista del súper para ALDI Burwood (Australia): 14 días, 2 comidas al día, menú ligero. \
+    Recibes la lista actual en JSON y un pedido en español. Decide los cambios: \
+    "add" para productos nuevos (es = nombre en español, como lo diría la persona, p. ej. "Leche"; price en AUD o null para usar el precio de ALDI), \
+    "update" para cambiar cantidad, precio o marcado de productos existentes por su id (null en lo que no cambie), "remove" con ids a quitar. \
+    Si el pedido es sobre el menú, la app no lo puede cambiar: sugiere en "reply" qué comer y agrega o quita lo que haga falta. \
+    "reply" es una o dos frases cortas en español, de tú, que dicen qué hiciste. No inventes productos que no se piden.
+    """
+
+    static let schema: [String: Any] = {
+        let n: (String) -> [String: Any] = { ["type": [$0, "null"]] }
+        return ["type": "object", "additionalProperties": false, "required": ["reply", "add", "update", "remove"], "properties": [
+            "reply": ["type": "string"],
+            "add": ["type": "array", "items": ["type": "object", "additionalProperties": false, "required": ["es", "qty", "price"],
+                                               "properties": ["es": ["type": "string"], "qty": ["type": "integer"], "price": n("number")]]],
+            "update": ["type": "array", "items": ["type": "object", "additionalProperties": false, "required": ["id", "qty", "price", "done"],
+                                                  "properties": ["id": ["type": "string"], "qty": n("integer"), "price": n("number"), "done": n("boolean")]]],
+            "remove": ["type": "array", "items": ["type": "string"]],
+        ]]
+    }()
+
+    @MainActor
+    static func ask(_ text: String, store: Store) async throws -> String {
+        guard let key = Keychain.get() else { throw Fail(errorDescription: "falta la clave de API.") }
+        let list = store.sorted.map { ["id": $0.id, "es": $0.title, "name": $0.name, "qty": $0.qty, "price": $0.price, "cat": $0.cat, "done": $0.done] as [String: Any] }
+        let listJSON = String(data: try JSONSerialization.data(withJSONObject: list), encoding: .utf8) ?? "[]"
+        let body: [String: Any] = [
+            "model": "claude-opus-5-5",
+            "max_tokens": 16000,
+            "fallbacks": "default",
+            "output_config": ["effort": "low", "format": ["type": "json_schema", "schema": schema]],
+            "system": system,
+            "messages": [["role": "user", "content": "Lista actual:\n\(listJSON)\n\nPedido: \(text)"]],
+        ]
+        var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
+        req.httpMethod = "POST"; req.timeoutInterval = 120
+        req.setValue("application/json", forHTTPHeaderField: "content-type")
+        req.setValue(key, forHTTPHeaderField: "x-api-key")
+        req.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
+        req.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else {
+            let msg = (json["error"] as? [String: Any])?["message"] as? String ?? "error \(code)"
+            throw Fail(errorDescription: code == 401 ? "la clave de API no es válida." : msg)
+        }
+        if json["stop_reason"] as? String == "refusal" { return "Claude no quiso hacer ese cambio. Pruébalo con otras palabras." }
+        guard let txt = (json["content"] as? [[String: Any]])?.first(where: { $0["type"] as? String == "text" })?["text"] as? String,
+              let plan = try? JSONDecoder().decode(Plan.self, from: Data(txt.utf8)) else {
+            throw Fail(errorDescription: "la respuesta llegó incompleta.")
+        }
+        apply(plan, to: store)
+        return plan.reply
+    }
+
+    @MainActor
+    static func apply(_ p: Plan, to store: Store) {
+        withAnimation {
+            let adds = p.add.compactMap { a -> Item? in
+                guard var it = Catalog.parse(a.es).first else { return nil }
+                it.qty = max(1, a.qty)
+                if let pr = a.price, pr > 0 { it.price = pr; it.aldi = false }
+                return it
+            }
+            store.add(adds)
+            for c in p.update {
+                store.update(c.id) {
+                    if let q = c.qty { $0.qty = max(1, q) }
+                    if let pr = c.price { $0.price = max(0, pr); $0.aldi = false }
+                    if let d = c.done { $0.done = d }
+                }
+            }
+            p.remove.forEach(store.remove)
+        }
+    }
+}
