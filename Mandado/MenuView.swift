@@ -1,23 +1,39 @@
 import SwiftUI
 
 struct MenuView: View {
+    @Environment(Store.self) private var store
+
     var body: some View {
+        @Bindable var store = store
         NavigationStack {
+            ScrollViewReader { proxy in
             List {
                 Section {
-                    ForEach(Array(Menu.days.enumerated()), id: \.offset) { i, d in
+                    DatePicker("Empecé el plan el", selection: $store.planStart, displayedComponents: .date)
+                    if store.planEnded { Text("El plan de 14 días ya terminó").font(.footnote).foregroundStyle(.secondary) }
+                }
+                Section {
+                    ForEach(Array(store.days.enumerated()), id: \.offset) { i, d in
+                        let hoy = store.today == i + 1
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Día \(i + 1)").font(.headline)
-                            Label(Menu.meal(d.0).name, systemImage: "sun.max").font(.subheadline)
-                            Label(Menu.meal(d.1).name, systemImage: "moon").font(.subheadline)
+                            HStack {
+                                Text("Día \(i + 1)").font(.headline)
+                                if hoy { Text("Hoy").font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2).background(.tint, in: Capsule()).foregroundStyle(.white) }
+                            }
+                            Label(Menu.meal(d[0]).name, systemImage: "sun.max").font(.subheadline)
+                            Label(Menu.meal(d[1]).name, systemImage: "moon").font(.subheadline)
                         }
                         .padding(.vertical, 2)
+                        .foregroundStyle(hoy ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        .id(i + 1)
                     }
                 } footer: {
                     Text("Menú ligero: lácteos light, cereal alto en fibra, arroz integral en porción chica, sin miel ni crema de cacahuate. Cada día incluye tu taza de café con leche light, sin azúcar.")
                 }
                 recipes("Mañana", am: true)
                 recipes("Noche", am: false)
+            }
+            .onAppear { if let t = store.today { proxy.scrollTo(t, anchor: .center) } }
             }
             .navigationTitle("Qué comer cada día")
         }
@@ -33,7 +49,7 @@ struct MenuView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(m.name).font(.headline)
-                        Text(Menu.daysText(k) + " · " + m.meta).font(.caption).foregroundStyle(.secondary)
+                        Text(Menu.daysText(k, store.days) + " · " + m.meta).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }

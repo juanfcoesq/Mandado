@@ -63,6 +63,17 @@ struct ListaView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: 0) { Header() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let r = store.removed {
+                HStack {
+                    Text("Quitaste \(r.title).").lineLimit(1)
+                    Spacer()
+                    Button("Deshacer") { withAnimation { store.restore(r) } }.fontWeight(.semibold)
+                }
+                .padding().background(.bar).transition(.move(edge: .bottom))
+            }
+        }
+        .animation(.snappy, value: store.removed)
         .sheet(item: $editing) { EditSheet(id: $0.id) }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Listo") { typing = false } }
