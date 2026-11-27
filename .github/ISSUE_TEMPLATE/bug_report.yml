@@ -1,0 +1,52 @@
+name: Reporte de error
+description: Informa un comportamiento incorrecto de la app.
+title: "[Error]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por reportar un error. Si se trata de un problema de seguridad, no lo publiques aquí: usa SECURITY.md.
+  - type: textarea
+    id: descripcion
+    attributes:
+      label: Descripción
+      description: Qué pasó y qué esperabas que pasara.
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para reproducirlo
+      placeholder: |
+        1. Ve a la pestaña Lista
+        2. Escribe "..."
+        3. Toca "Agregar"
+    validations:
+      required: true
+  - type: input
+    id: version-ios
+    attributes:
+      label: Versión de iOS
+      placeholder: "17.5"
+    validations:
+      required: true
+  - type: dropdown
+    id: dispositivo
+    attributes:
+      label: Dispositivo
+      options:
+        - iPhone (físico)
+        - Simulador
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Versión o commit
+      description: Escribe el commit (`git rev-parse --short HEAD`) o la versión que usas.
+  - type: textarea
+    id: capturas
+    attributes:
+      label: Capturas o video
+      description: Arrastra aquí la imagen o el video, si ayudan.

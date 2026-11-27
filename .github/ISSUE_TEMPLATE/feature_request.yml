@@ -1,0 +1,30 @@
+name: Solicitud de funcionalidad
+description: Propón una mejora o una función nueva.
+title: "[Idea]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Problema o necesidad
+      description: Qué te gustaría poder hacer y por qué.
+    validations:
+      required: true
+  - type: textarea
+    id: propuesta
+    attributes:
+      label: Propuesta
+      description: Cómo imaginas la función en la app.
+    validations:
+      required: true
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternativas consideradas
+  - type: checkboxes
+    id: alcance
+    attributes:
+      label: Alcance
+      options:
+        - label: Me doy cuenta de que el proyecto no tiene sincronización ni backend, y propongo algo compatible con eso.
+          required: false
